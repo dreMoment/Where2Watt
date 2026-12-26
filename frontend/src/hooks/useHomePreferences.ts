@@ -121,7 +121,9 @@ export function useHomePreferences({
 
         const shouldShowInfoScreen = !preferences.hide_info_screen && !link.hasFilter;
         setShowInfoScreen(shouldShowInfoScreen);
-        setSidebarOpen((previous) => (isMobileViewport ? previous : !shouldShowInfoScreen));
+        // Read the screen size here: as a dependency, turning the phone would load the saved settings again.
+        const isMobile = window.matchMedia("(max-width: 768px)").matches;
+        setSidebarOpen((previous) => (isMobile ? previous : !shouldShowInfoScreen));
         setPersistedSnapshot(
           JSON.stringify({
             rider_weight_kg: Number.parseFloat(shownRiderWeight),
@@ -140,7 +142,7 @@ export function useHomePreferences({
     return () => {
       cancelled = true;
     };
-  }, [authLoading, isLoggedIn, token, isMobileViewport, setPersistedSnapshot]);
+  }, [authLoading, isLoggedIn, token, setPersistedSnapshot]);
 
   // Each input writes to state + localStorage so anonymous sessions still preserve values.
   const handleWeightChange = useCallback((nextWeight: string) => {
