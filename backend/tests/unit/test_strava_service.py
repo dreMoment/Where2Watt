@@ -98,26 +98,6 @@ def test_fetch_segment_details_prefers_swisstopo_elevation(monkeypatch):
 
 
 @pytest.mark.unit
-def test_fetch_segment_details_can_skip_elevation(monkeypatch):
-    monkeypatch.setattr(strava_service, "get_strava_access_token", AsyncMock(return_value="token-1"))
-    fetch_swisstopo = AsyncMock()
-    monkeypatch.setattr(strava_service, "fetch_swisstopo_profile", fetch_swisstopo)
-    segment_response = SimpleNamespace(
-        status_code=200,
-        json=lambda: {"map": {"polyline": "xyz"}, "name": "Segment A", "distance": 1234, "average_grade": 3.26},
-    )
-    mock_client = SimpleNamespace(get=AsyncMock(return_value=segment_response))
-    monkeypatch.setattr(strava_service.httpx, "AsyncClient", lambda: MockAsyncClientContext(mock_client))
-
-    details = asyncio.run(strava_service.fetch_segment_details("42", with_elevation=False))
-
-    assert details["polyline"] == "xyz"
-    assert details["elevation_profile"] is None
-    mock_client.get.assert_awaited_once()
-    fetch_swisstopo.assert_not_awaited()
-
-
-@pytest.mark.unit
 def test_fetch_starred_segments_returns_normalized_payload(monkeypatch):
     monkeypatch.setattr(strava_service, "get_strava_access_token", AsyncMock(return_value="athlete-token"))
     mock_response = SimpleNamespace(

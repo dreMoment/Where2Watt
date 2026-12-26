@@ -115,9 +115,7 @@ async def get_strava_access_token(db=None, actor_id: str | None = None):
     return None
 
 
-async def fetch_segment_details(
-    segment_id: str, db=None, actor_id: str | None = None, with_elevation: bool = True
-):
+async def fetch_segment_details(segment_id: str, db=None, actor_id: str | None = None):
     if not segment_id:
         return None
 
@@ -137,12 +135,10 @@ async def fetch_segment_details(
         if response.status_code == 200:
             data = response.json()
             polyline = data.get("map", {}).get("polyline")
-            elevation_profile = None
-            if with_elevation:
-                elevation_profile = choose_elevation_profile(
-                    swisstopo=await fetch_swisstopo_profile(client, polyline, data.get("distance") or 0),
-                    strava=await _fetch_segment_elevation_profile(client, segment_id, access_token),
-                )
+            elevation_profile = choose_elevation_profile(
+                swisstopo=await fetch_swisstopo_profile(client, polyline, data.get("distance") or 0),
+                strava=await _fetch_segment_elevation_profile(client, segment_id, access_token),
+            )
             return {
                 "polyline": polyline,
                 "name": data.get("name"),

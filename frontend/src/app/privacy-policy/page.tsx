@@ -25,8 +25,8 @@ export default function PrivacyPolicyPage() {
             gradient, and polyline data.
           </p>
           <p>
-            Where2Watt sends the road line of a submitted segment to the Swiss Federal Office of Topography (swisstopo) to
-            look up its elevation. This request contains nothing about you or your account.
+            Where2Watt sends the road line of a segment you preview or submit to the Swiss Federal Office of Topography
+            (swisstopo) to look up its elevation. This request contains nothing about you or your account.
           </p>
         </section>
 

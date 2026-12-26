@@ -114,6 +114,25 @@ def test_create_segment_enriches_with_strava_details(monkeypatch, app_client):
 
 
 @pytest.mark.integration
+def test_strava_segment_preview_includes_elevation_profile(monkeypatch, app_client):
+    import routers.auth as auth_router
+
+    details = {
+        "polyline": "polyline-1",
+        "name": "Segment Name",
+        "distance_km": 1.2,
+        "gradient_pct": 4.5,
+        "elevation_profile": [[0.0, 475.0], [100.0, 482.4]],
+    }
+    monkeypatch.setattr(auth_router, "fetch_segment_details", AsyncMock(return_value=details))
+
+    response = app_client.get("/api/strava/segments/123/preview", headers=user_auth_headers())
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "123", "strava_url": "https://www.strava.com/segments/123", **details}
+
+
+@pytest.mark.integration
 def test_list_segments_hides_actor_ids_for_public_response(monkeypatch, app_client):
     import routers.segments as segments_router
 
