@@ -10,7 +10,7 @@ export default function PrivacyPolicyPage() {
     <main className="min-h-screen bg-[#f9fafb] px-4 py-12 text-neutral-900">
       <div className="mx-auto w-full max-w-3xl rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8">
         <h1 className="text-3xl font-bold tracking-tight">Privacy Policy</h1>
-        <p className="mt-2 text-xs text-neutral-500 sm:text-sm">Last updated: March 7, 2026</p>
+        <p className="mt-2 text-xs text-neutral-500 sm:text-sm">Last updated: December 26, 2026</p>
 
         <p className="mt-6 text-sm leading-relaxed text-neutral-700 sm:text-base">
           Where2Watt uses Strava for authentication and segment linking. This policy explains what data is processed,
@@ -23,6 +23,10 @@ export default function PrivacyPolicyPage() {
           <p>
             For submitted segment URLs, Where2Watt may read Strava segment metadata such as segment name, distance, average
             gradient, and polyline data.
+          </p>
+          <p>
+            Where2Watt sends the road line of a submitted segment to the Swiss Federal Office of Topography (swisstopo) to
+            look up its elevation. This request contains nothing about you or your account.
           </p>
         </section>
 

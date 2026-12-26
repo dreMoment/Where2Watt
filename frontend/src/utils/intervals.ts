@@ -3,6 +3,8 @@ import { calculateVelocity } from "@/utils/physics";
 
 const DEFAULT_RIDER_WEIGHT_KG = 75;
 const DEFAULT_BIKE_WEIGHT_KG = 9;
+// Added to the entered body and bike weight: two full bottles, clothes, shoes, helmet, phone and bike computer.
+export const GEAR_WEIGHT_KG = 3;
 const DEFAULT_FILTER_MIN_RATIO = 0.95;
 
 type NumericInput = number | string | null | undefined;
@@ -63,7 +65,7 @@ function profilePieces(elevationProfile: Segment["elevation_profile"]): Array<[n
   return pieces.length > 0 ? pieces : null;
 }
 
-// Estimates completion time for one segment at the rider profile's power and mass.
+// Estimates completion time for one segment at the rider profile's power and mass, gear included.
 // Sums time over the elevation profile when available, since a segment's average gradient
 // hides steep and flat sections that change the time at constant power.
 export function estimateSegmentDurationSeconds(
@@ -73,9 +75,10 @@ export function estimateSegmentDurationSeconds(
   if (!(segment.distance_km > 0)) return null;
   const distanceM = segment.distance_km * 1000;
   const pieces = profilePieces(segment.elevation_profile) ?? [[1, (segment.gradient_pct ?? 0) / 100]];
+  const riderWithGearKg = profile.riderWeightKg + GEAR_WEIGHT_KG;
   let seconds = 0;
   for (const [share, gradient] of pieces) {
-    const velocity = calculateVelocity(profile.powerWatts, gradient, profile.riderWeightKg, profile.bikeWeightKg);
+    const velocity = calculateVelocity(profile.powerWatts, gradient, riderWithGearKg, profile.bikeWeightKg);
     if (!(velocity > 0)) return null;
     seconds += (share * distanceM) / velocity;
   }

@@ -33,7 +33,7 @@ The map's segment data comes from Strava, and the
 | --- | --- |
 | Frontend | Next.js, React, Tailwind, MapLibre (`frontend/`) |
 | Backend | FastAPI, Motor (MongoDB) (`backend/`) |
-| Data | MongoDB, Strava API |
+| Data | MongoDB, Strava API, [swisstopo](https://www.swisstopo.admin.ch/) elevation |
 | Hosting | Vercel (frontend), Google Cloud Run (backend) |
 
 ## Running locally

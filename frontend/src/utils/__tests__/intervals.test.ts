@@ -6,6 +6,7 @@ import {
   parseIntervalMinutes,
   passesIntervalFilter,
 } from "@/utils/intervals";
+import { calculateVelocity } from "@/utils/physics";
 import type { Segment } from "@/types";
 
 describe("intervals utils", () => {
@@ -34,6 +35,11 @@ describe("intervals utils", () => {
       bikeWeightKg: 9,
     });
     expect(createIntervalProfile("0", 70, 8)).toBeNull();
+  });
+
+  it("adds 3 kg of gear to the entered body and bike weight", () => {
+    const profile = createIntervalProfile(250, 75, 9)!;
+    expect(estimateSegmentDurationSeconds(sampleSegment, profile)).toBeCloseTo(2000 / calculateVelocity(250, 0.04, 87, 0), 6);
   });
 
   it("sums time over the elevation profile when available", () => {

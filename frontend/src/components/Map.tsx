@@ -48,6 +48,15 @@ interface MapProps {
 const MAP_VIEWPORT_STORAGE_KEY = "where2watt:lastMapViewport";
 const TERRAIN_SOURCE_ID = "terrain-source";
 const TERRAIN_EXAGGERATION = 2;
+// Custom options replace MapLibre's defaults, so its own link and the collapsible layout are repeated here.
+// swisstopo provides the heights behind the estimated times and requires a credit.
+const ATTRIBUTION_OPTIONS = {
+  compact: true,
+  customAttribution: [
+    '<a href="https://maplibre.org/" target="_blank">MapLibre</a>',
+    'Elevation © <a href="https://www.swisstopo.admin.ch/" target="_blank">swisstopo</a>',
+  ],
+};
 
 type MapInstance = ReturnType<MapRef["getMap"]>;
 
@@ -616,6 +625,7 @@ export default function InteractiveMap({
           pitch: initialViewport.pitch,
         }}
         maxPitch={85}
+        attributionControl={ATTRIBUTION_OPTIONS}
         terrain={{ source: TERRAIN_SOURCE_ID, exaggeration: TERRAIN_EXAGGERATION }}
         mapStyle={mapStyle}
         style={{ width: "100%", height: "100%" }}
