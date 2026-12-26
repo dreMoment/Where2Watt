@@ -6,7 +6,8 @@ import { UiFeedbackProvider } from "@/components/ui/UiFeedbackProvider";
 export const metadata: Metadata = {
   metadataBase: new URL("https://where2watt.cc"),
   title: "Where2Watt",
-  description: "Where 2 Watt",
+  description:
+    "Find roads for cycling intervals: a map of flat stretches and climbs without traffic lights, filtered by your power and interval length.",
   icons: {
     icon: "/logo_square.svg",
     shortcut: "/logo_square.svg",

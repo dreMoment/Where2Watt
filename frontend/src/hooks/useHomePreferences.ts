@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchUserPreferences, updateUserPreferences } from "@/utils/api";
 import { usePreferenceSync } from "@/hooks/usePreferenceSync";
+import { readHomeLink } from "@/utils/homeLink";
 
 const HIDE_INFO_SCREEN_STORAGE_KEY = "hideLandingInfoScreen";
 const RIDER_WEIGHT_STORAGE_KEY = "riderWeight";
@@ -32,18 +33,23 @@ export function useHomePreferences({
   const [showInfoScreen, setShowInfoScreen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [preferencesHydrated, setPreferencesHydrated] = useState(false);
+  const [linkFilterActive, setLinkFilterActive] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      const shouldShowInfoScreen = localStorage.getItem(HIDE_INFO_SCREEN_STORAGE_KEY) !== "true";
+      const link = readHomeLink();
+      const hideInfoScreen = localStorage.getItem(HIDE_INFO_SCREEN_STORAGE_KEY) === "true";
+      // A filter link should land on its results, not on the intro.
+      const shouldShowInfoScreen = !hideInfoScreen && !link.hasFilter;
       const isMobile = window.matchMedia("(max-width: 768px)").matches;
-      setWeightStr(localStorage.getItem(RIDER_WEIGHT_STORAGE_KEY) ?? "75");
-      setBikeWeightStr(localStorage.getItem(BIKE_WEIGHT_STORAGE_KEY) ?? "9");
-      setFilterPowerStr(localStorage.getItem(PLANNED_POWER_STORAGE_KEY) ?? "250");
-      setFilterTimeStr(localStorage.getItem(INTERVAL_FILTER_TIME_STORAGE_KEY) ?? "5");
-      setHideInfoScreenNextTime(!shouldShowInfoScreen);
+      setWeightStr(link.riderWeight ?? localStorage.getItem(RIDER_WEIGHT_STORAGE_KEY) ?? "75");
+      setBikeWeightStr(link.bikeWeight ?? localStorage.getItem(BIKE_WEIGHT_STORAGE_KEY) ?? "9");
+      setFilterPowerStr(link.power ?? localStorage.getItem(PLANNED_POWER_STORAGE_KEY) ?? "250");
+      setFilterTimeStr(link.minutes ?? localStorage.getItem(INTERVAL_FILTER_TIME_STORAGE_KEY) ?? "5");
+      setLinkFilterActive(link.hasFilter);
+      setHideInfoScreenNextTime(hideInfoScreen);
       setShowInfoScreen(shouldShowInfoScreen);
       setSidebarOpen(!isMobile && !shouldShowInfoScreen);
       setPreferencesReady(true);
@@ -95,10 +101,17 @@ export function useHomePreferences({
         const plannedPower = String(preferences.interval_filter_power_watts ?? 250);
         const filterTime = String(preferences.interval_filter_minutes ?? 5);
 
-        setWeightStr(riderWeight);
-        setBikeWeightStr(bikeWeight);
-        setFilterPowerStr(plannedPower);
-        setFilterTimeStr(filterTime);
+        // Values from the link win for this visit but are not saved to the account.
+        const link = readHomeLink();
+        const shownRiderWeight = link.riderWeight ?? riderWeight;
+        const shownBikeWeight = link.bikeWeight ?? bikeWeight;
+        const shownPower = link.power ?? plannedPower;
+        const shownTime = link.minutes ?? filterTime;
+
+        setWeightStr(shownRiderWeight);
+        setBikeWeightStr(shownBikeWeight);
+        setFilterPowerStr(shownPower);
+        setFilterTimeStr(shownTime);
         setHideInfoScreenNextTime(preferences.hide_info_screen);
 
         localStorage.setItem(RIDER_WEIGHT_STORAGE_KEY, riderWeight);
@@ -106,15 +119,15 @@ export function useHomePreferences({
         localStorage.setItem(PLANNED_POWER_STORAGE_KEY, plannedPower);
         localStorage.setItem(INTERVAL_FILTER_TIME_STORAGE_KEY, filterTime);
 
-        const shouldShowInfoScreen = !preferences.hide_info_screen;
+        const shouldShowInfoScreen = !preferences.hide_info_screen && !link.hasFilter;
         setShowInfoScreen(shouldShowInfoScreen);
         setSidebarOpen((previous) => (isMobileViewport ? previous : !shouldShowInfoScreen));
         setPersistedSnapshot(
           JSON.stringify({
-            rider_weight_kg: Number.parseFloat(riderWeight),
-            bike_weight_kg: Number.parseFloat(bikeWeight),
-            interval_filter_power_watts: Number.parseFloat(plannedPower),
-            interval_filter_minutes: Number.parseFloat(filterTime),
+            rider_weight_kg: Number.parseFloat(shownRiderWeight),
+            bike_weight_kg: Number.parseFloat(shownBikeWeight),
+            interval_filter_power_watts: Number.parseFloat(shownPower),
+            interval_filter_minutes: Number.parseFloat(shownTime),
           })
         );
         setPreferencesHydrated(true);
@@ -184,6 +197,7 @@ export function useHomePreferences({
     handleFilterTimeChange,
     handleWeightChange,
     hideInfoScreenNextTime,
+    linkFilterActive,
     openInfoScreen,
     preferencesReady,
     setHideInfoScreenNextTime,
