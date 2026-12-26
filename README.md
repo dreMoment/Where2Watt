@@ -21,7 +21,7 @@ Find a flat stretch or a climb near you, check its distance, gradient and elevat
 | --- | --- |
 | Frontend | Next.js, React, Tailwind, MapLibre (`frontend/`) |
 | Backend | FastAPI, Motor (MongoDB) (`backend/`) |
-| Data | MongoDB, Strava API |
+| Data | MongoDB, Strava API, [swisstopo](https://www.swisstopo.admin.ch/) elevation |
 | Hosting | Vercel (frontend), Google Cloud Run (backend) |
 
 ## Running locally
