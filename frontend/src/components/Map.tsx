@@ -6,6 +6,7 @@ import type { MapRef } from "react-map-gl/maplibre";
 import SegmentCard from "./SegmentCard";
 import CommunityRatingsPanel from "./CommunityRatingsPanel";
 import SegmentElevationProfile from "./SegmentElevationProfile";
+import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { decodePolyline } from "@/utils/polyline";
 import { readHomeLink } from "@/utils/homeLink";
 import type { ExploreCandidate, Segment, SegmentAverageRatings } from "@/types";
@@ -81,7 +82,7 @@ function ElevationProfilePopup({ segment }: { segment: Segment }) {
           onClick={() => setIsFolded((previous) => !previous)}
           aria-label={isFolded ? "Expand elevation profile" : "Fold elevation profile"}
           title={isFolded ? "Expand elevation profile" : "Fold elevation profile"}
-          className="hidden shrink-0 rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-600 transition-colors hover:bg-neutral-100 sm:inline-flex"
+          className="inline-flex shrink-0 rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-600 transition-colors hover:bg-neutral-100"
         >
           {isFolded ? "Show" : "Hide"}
         </button>
@@ -133,6 +134,20 @@ function getSegmentsBounds(segments: Segment[]): [[number, number], [number, num
     [minLng, minLat],
     [maxLng, maxLat],
   ];
+}
+
+/**
+ * Moves the map to a segment. MapLibre keeps the ground height of the place a move starts from
+ * (maplibre-gl-js#8514), which can push a route in the mountains out of view. So it gets the route's height first.
+ */
+function moveToSegment(map: MapRef, segment: Segment, options: Parameters<MapRef["fitBounds"]>[1]) {
+  const bounds = getSegmentsBounds([segment]);
+  if (!bounds) return;
+  const heights = (segment.elevation_profile ?? []).map(([, height]) => height);
+  if (heights.length > 0) {
+    map.setCenterElevation(((Math.min(...heights) + Math.max(...heights)) / 2) * TERRAIN_EXAGGERATION);
+  }
+  map.fitBounds(bounds, options);
 }
 
 function getInitialViewport(): MapViewport {
@@ -232,12 +247,19 @@ export default function InteractiveMap({
   const [hoveredSegment, setHoveredSegment] = useState<Segment | null>(null);
   const [hoveredCoordinate, setHoveredCoordinate] = useState<[number, number] | null>(null);
   const [cursor, setCursor] = useState("grab");
-  const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [initialViewport] = useState<MapViewport>(() => getInitialViewport());
   const mapRef = useRef<MapRef | null>(null);
   const lastFocusRequestRef = useRef<string | null>(null);
   const shouldFitSegmentsRef = useRef<boolean>(persistViewport && shouldFitOnLoad());
+
+  const isMobileViewport = useMobileViewport();
+  const isUpright = useMobileViewport("(orientation: portrait)");
+  // The preview window's separate details card and chart box need a large screen. On phones the chart moves into
+  // the details, and upright phones show these in the same sheet as the home page.
+  const isPhone = useMobileViewport("(max-width: 768px), (max-height: 600px)");
+  const detailsAsOverlay = segmentDetailsAsTopLeftOverlay && !(isMobileViewport && isUpright);
+  const profileAsPopup = elevationProfileAsPopup && !isPhone;
 
   const filteredSegments = segments;
 
@@ -278,30 +300,6 @@ export default function InteractiveMap({
     ...exploreCandidates.map((candidate) => `candidate-hit-${candidate.id}`),
   ], [filteredSegments, exploreCandidates]);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-
-    const mobileMediaQuery = window.matchMedia("(max-width: 768px)");
-    const handleViewportChange = (event: MediaQueryListEvent | MediaQueryList) => {
-      setIsMobileViewport(event.matches);
-    };
-
-    handleViewportChange(mobileMediaQuery);
-    if (typeof mobileMediaQuery.addEventListener === "function") {
-      mobileMediaQuery.addEventListener("change", handleViewportChange);
-    } else if (typeof mobileMediaQuery.addListener === "function") {
-      mobileMediaQuery.addListener(handleViewportChange);
-    }
-
-    return () => {
-      if (typeof mobileMediaQuery.removeEventListener === "function") {
-        mobileMediaQuery.removeEventListener("change", handleViewportChange);
-      } else if (typeof mobileMediaQuery.removeListener === "function") {
-        mobileMediaQuery.removeListener(handleViewportChange);
-      }
-    };
-  }, []);
-
   // On a first visit or from a filter link, frame the shown segments once they are loaded.
   useEffect(() => {
     if (!shouldFitSegmentsRef.current || !isMapLoaded || !mapRef.current || focusSegmentId) return;
@@ -314,16 +312,32 @@ export default function InteractiveMap({
     mapRef.current.fitBounds(bounds, { padding, maxZoom: 12, duration: 0 });
   }, [filteredSegments, isMapLoaded, isMobileViewport, focusSegmentId]);
 
-  // Frame the selected route in the part of the map the details panel leaves visible.
+  // Margins that keep a route clear of what lies on top of the map: header, filter summary, sidebar, details, chart.
+  const getRoutePadding = (map: MapRef, detailsOpen = true) => {
+    if (detailsAsOverlay) {
+      return { top: 48, bottom: profileAsPopup ? 320 : 64, left: 400, right: 96 };
+    }
+    const header = segmentDetailsAsTopLeftOverlay ? 32 : isFiltered ? 128 : 96; // the preview window has none
+    if (isMobileViewport) {
+      const mapHeight = map.getContainer().clientHeight;
+      const top = Math.min(header, Math.round(mapHeight * 0.16)); // a phone held sideways has no height to spare
+      return detailsOpen
+        ? { top, bottom: Math.round(mapHeight * 0.62) + 24, left: 32, right: 32 }
+        : { top, bottom: 128, left: 56, right: 56 };
+    }
+    return {
+      top: header,
+      bottom: detailsOpen ? 64 : 96,
+      left: sidebarOpen ? 380 + 48 : 96,
+      right: detailsOpen ? 420 : 96,
+    };
+  };
+
+  // Frame the selected route in the part of the map the details leave visible.
   const fitSegmentIntoVisibleArea = (segment: Segment) => {
-    const bounds = getSegmentsBounds([segment]);
     const map = mapRef.current;
-    if (!bounds || !map) return;
-    const container = map.getContainer();
-    const padding = isMobileViewport
-      ? { top: isFiltered ? 128 : 88, bottom: Math.round(container.clientHeight * 0.62) + 24, left: 32, right: 32 }
-      : { top: 96, bottom: 64, left: sidebarOpen ? 380 + 48 : 96, right: 420 };
-    map.fitBounds(bounds, { padding, maxZoom: 14, duration: 600 });
+    if (!map) return;
+    moveToSegment(map, segment, { padding: getRoutePadding(map), maxZoom: 14, duration: 600 });
   };
 
   // After "Apply Filter", frame the matching segments in the area the sidebar leaves visible.
@@ -333,7 +347,7 @@ export default function InteractiveMap({
     lastFitMatchesNonceRef.current = fitMatchesNonce;
     const bounds = getSegmentsBounds(filteredSegments);
     if (!bounds) return;
-    const panelOpen = Boolean(selectedSegment) && !segmentDetailsAsTopLeftOverlay;
+    const panelOpen = Boolean(selectedSegment) && !detailsAsOverlay;
     const mapHeight = mapRef.current.getContainer().clientHeight;
     const padding = isMobileViewport
       ? { top: 128, bottom: panelOpen ? Math.round(mapHeight * 0.62) + 24 : 48, left: 56, right: 56 }
@@ -348,11 +362,20 @@ export default function InteractiveMap({
   useEffect(() => {
     if (previousSidebarOpenRef.current === sidebarOpen) return;
     previousSidebarOpenRef.current = sidebarOpen;
-    if (selectedSegment && !isMobileViewport && !segmentDetailsAsTopLeftOverlay) {
+    if (selectedSegment && !isMobileViewport && !detailsAsOverlay) {
       fitSegmentIntoVisibleArea(selectedSegment);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidebarOpen]);
+
+  // Turning a phone or tablet moves the details to another side of the map, so frame the route again.
+  useEffect(() => {
+    const segment = selectedSegment ?? initialFocusedSegment;
+    if (!isMapLoaded || !segment) return;
+    mapRef.current?.resize(); // the map does not know its new size yet
+    fitSegmentIntoVisibleArea(segment);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUpright, isMobileViewport]);
 
   const closeSelectedSegment = () => {
     setSelectedSegment(null);
@@ -381,7 +404,7 @@ export default function InteractiveMap({
   };
 
   // Home: segment details live in a docked panel (bottom sheet on mobile, right-hand panel on desktop).
-  const showSegmentPanel = Boolean(selectedSegment) && !segmentDetailsAsTopLeftOverlay;
+  const showSegmentPanel = Boolean(selectedSegment) && !detailsAsOverlay;
 
   // Show the bottom fade only while there is more panel content below; content grows as data loads.
   useEffect(() => {
@@ -404,45 +427,22 @@ export default function InteractiveMap({
     closeSelectedSegment();
   }, [filteredSegments, selectedSegment]);
 
+  // Move to the segment another part of the page asks for: the previewed one, or one that was submitted again.
   useEffect(() => {
-    if (!isMapLoaded || !mapRef.current) return;
-    if (!focusSegmentId) return;
+    const map = mapRef.current;
+    if (!isMapLoaded || !map || !focusSegmentId) return;
 
     const focusRequestKey = `${focusSegmentId}:${focusSegmentNonce ?? 0}`;
     if (focusRequestKey === lastFocusRequestRef.current) return;
 
     const focusSegment = filteredSegments.find((segment) => segment.id === focusSegmentId);
     if (!focusSegment?.polyline) return;
-
-    const coordinates = decodePolyline(focusSegment.polyline);
-    if (coordinates.length === 0) return;
-
-    const [firstLng, firstLat] = coordinates[0];
-    let minLng = firstLng;
-    let maxLng = firstLng;
-    let minLat = firstLat;
-    let maxLat = firstLat;
-
-    for (const [lng, lat] of coordinates) {
-      if (lng < minLng) minLng = lng;
-      if (lng > maxLng) maxLng = lng;
-      if (lat < minLat) minLat = lat;
-      if (lat > maxLat) maxLat = lat;
-    }
-
-    if (minLng === maxLng && minLat === maxLat) {
-      mapRef.current.flyTo({ center: [minLng, minLat], zoom: 8, duration: 1200, essential: true });
-    } else {
-      mapRef.current.fitBounds(
-        [
-          [minLng, minLat],
-          [maxLng, maxLat],
-        ],
-        { padding: 260, maxZoom: 15, duration: 1200, essential: true }
-      );
-    }
-
     lastFocusRequestRef.current = focusRequestKey;
+
+    const padding = getRoutePadding(map, Boolean(selectedSegment));
+    moveToSegment(map, focusSegment, { padding, maxZoom: 15, duration: 1200, essential: true });
+    // Only re-run for a new request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSegmentId, focusSegmentNonce, filteredSegments, isMapLoaded]);
 
   return (
@@ -481,7 +481,7 @@ export default function InteractiveMap({
               if (e.lngLat) {
                 setClickedCoordinate([e.lngLat.lng, e.lngLat.lat]);
               }
-              if (!segmentDetailsAsTopLeftOverlay) {
+              if (!detailsAsOverlay) {
                 fitSegmentIntoVisibleArea(clickedSegment);
               }
               return;
@@ -694,15 +694,15 @@ export default function InteractiveMap({
         )}
 
       </Map>
-      {selectedSegment && segmentDetailsAsTopLeftOverlay && (
-        <div className="pointer-events-auto absolute left-4 top-4 z-20 max-h-[calc(100%-2rem)] w-[min(92vw,350px)] overflow-y-auto rounded-xl border border-neutral-200 bg-white/95 p-4 shadow-lg backdrop-blur-sm">
+      {selectedSegment && detailsAsOverlay && (
+        <div className="pointer-events-auto absolute left-4 top-4 z-20 max-h-[calc(100%-2rem)] w-[350px] overflow-y-auto rounded-xl border border-neutral-200 bg-white/95 p-4 shadow-lg backdrop-blur-sm">
           <SegmentCard
             segment={selectedSegment}
             riderPower={riderPower}
             riderWeight={riderWeight}
             bikeWeight={bikeWeight}
             clickedCoordinate={clickedCoordinate}
-            showElevationProfile={!elevationProfileAsPopup}
+            showElevationProfile={!profileAsPopup}
             showReportAction={showSegmentReportAction}
             onSegmentBlocked={handleSelectedSegmentBlocked}
             onClose={closeSelectedSegment}
@@ -716,7 +716,7 @@ export default function InteractiveMap({
           aria-label={`Segment details: ${selectedSegment.name}`}
           className={`pointer-events-auto absolute z-40 overflow-y-auto overscroll-contain bg-white ${
             isMobileViewport
-              ? "inset-x-0 bottom-0 max-h-[62dvh] rounded-t-2xl border-t border-neutral-200 px-4 pt-4 pb-[max(2rem,calc(env(safe-area-inset-bottom)+1.25rem))] shadow-[0_-12px_32px_-12px_rgba(0,0,0,0.25)]"
+              ? "inset-x-0 bottom-0 max-h-[62%] rounded-t-2xl border-t border-neutral-200 px-4 pt-4 pb-[max(2rem,calc(env(safe-area-inset-bottom)+1.25rem))] shadow-[0_-12px_32px_-12px_rgba(0,0,0,0.25)]"
               : "right-3 top-[4.25rem] max-h-[calc(100%-13.75rem)] w-[380px] rounded-2xl border border-neutral-200 p-5 shadow-xl"
           }${selectedSegment.blocked ? " ring-2 ring-red-600" : ""}`}
         >
@@ -726,7 +726,7 @@ export default function InteractiveMap({
             riderWeight={riderWeight}
             bikeWeight={bikeWeight}
             clickedCoordinate={clickedCoordinate}
-            showElevationProfile={!elevationProfileAsPopup}
+            showElevationProfile={!profileAsPopup}
             showReportAction={showSegmentReportAction}
             onSegmentBlocked={handleSelectedSegmentBlocked}
             onClose={closeSelectedSegment}
@@ -752,8 +752,8 @@ export default function InteractiveMap({
           )}
         </section>
       )}
-      {selectedSegment && elevationProfileAsPopup && (
-        <div className="pointer-events-auto absolute inset-x-4 bottom-4 z-20 sm:bottom-12 sm:left-auto sm:right-20 sm:w-[380px]">
+      {selectedSegment && profileAsPopup && (
+        <div className="pointer-events-auto absolute bottom-12 right-20 z-20 w-[380px]">
           <ElevationProfilePopup
             key={selectedSegment.id || selectedSegment.strava_id || selectedSegment.name}
             segment={selectedSegment}
