@@ -15,6 +15,18 @@ Find a flat stretch or a climb near you, check its distance, gradient and elevat
 - Sign in with Strava to submit segments by URL, rate them, and see community ratings
 - Admin dashboard to review, approve and merge submissions
 
+## Links and agents
+
+The home page reads its filter and map position from the URL, so anyone (or an
+AI assistant) can share a ready-made search:
+
+`https://where2watt.cc/?power=280&minutes=8&rider=70&bike=8&lat=47.37&lng=8.54&zoom=11`
+
+The parameters are documented in [`frontend/public/llms.txt`](frontend/public/llms.txt).
+The map's segment data comes from Strava, and the
+[Strava API policy](https://www.strava.com/legal/api_policy) (sections 5.3 and
+5.16) forbids offering it to agents through an API or MCP server.
+
 ## Stack
 
 | Part | Tech |

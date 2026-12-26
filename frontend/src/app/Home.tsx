@@ -29,6 +29,7 @@ export default function Home() {
     handleFilterTimeChange,
     handleWeightChange,
     hideInfoScreenNextTime,
+    linkFilterActive,
     openInfoScreen,
     preferencesReady,
     setHideInfoScreenNextTime,
@@ -55,7 +56,9 @@ export default function Home() {
   const [filterError, setFilterError] = useState<string | null>(null);
 
   // Filter state
-  const [isFiltered, setIsFiltered] = useState(false);
+  // Until the user applies or resets the filter, a shared link decides whether it is on.
+  const [filterChoice, setIsFiltered] = useState<boolean | null>(null);
+  const isFiltered = filterChoice ?? linkFilterActive;
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const { closeMenu: closeProfileMenu, isOpen: isProfileMenuOpen, menuRef: profileMenuRef, toggleMenu: toggleProfileMenu } =
     useDismissibleMenu<HTMLDivElement>();

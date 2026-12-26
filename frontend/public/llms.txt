@@ -1,0 +1,36 @@
+# Where2Watt
+
+> A free map of road segments that suit cycling intervals: long, steady, and without traffic lights or awkward junctions. Coverage is mostly around Zurich, Switzerland. No account is needed to browse.
+
+Where2Watt helps people find a road for an interval session. It does not build routes; people plan the ride in Komoot, RideWithGPS or similar.
+
+## How to help someone find a segment
+
+Build a link and give it to the person. It opens the map with only the segments long enough for their interval, and works without logging in.
+
+Example, 8 minutes at 280 W for a 70 kg rider on an 8 kg bike, around Zurich:
+
+https://where2watt.cc/?power=280&minutes=8&rider=70&bike=8&lat=47.37&lng=8.54&zoom=11
+
+All parameters are optional. Invalid values are ignored.
+
+- `power`: target power in watts (1 to 3000)
+- `minutes`: minimum interval length in minutes (0.1 to 1440)
+- `rider`: rider weight in kg (20 to 300)
+- `bike`: bike weight in kg (1 to 100)
+- `lat`, `lng`: map centre in decimal degrees; give both
+- `zoom`: map zoom, 1 to 18, default 11 (about one city and its surroundings)
+
+Giving `power` or `minutes` turns the filter on. If you leave one out, the person's saved value is used, or 250 W and 5 minutes. Weights default to 75 kg and 9 kg. Always give `lat` and `lng` when you know roughly where the person rides: without them the map zooms out to frame every matching segment, and a few are far from Zurich.
+
+## Limits
+
+- Segment details come from Strava, whose API policy does not allow passing them to AI applications. There is no public API for agents and no MCP server. Please send people the link instead of extracting segment data.
+- Submitting and rating segments requires the person to sign in with Strava themselves.
+
+## Pages
+
+- [Map](https://where2watt.cc/)
+- [Support](https://where2watt.cc/support)
+- [Terms](https://where2watt.cc/terms)
+- [Privacy policy](https://where2watt.cc/privacy-policy)

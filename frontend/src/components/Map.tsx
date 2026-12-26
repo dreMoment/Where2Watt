@@ -7,6 +7,7 @@ import SegmentCard from "./SegmentCard";
 import CommunityRatingsPanel from "./CommunityRatingsPanel";
 import SegmentElevationProfile, { type ElevationProfilePoint } from "./SegmentElevationProfile";
 import { decodePolyline } from "@/utils/polyline";
+import { readHomeLink } from "@/utils/homeLink";
 import type { ExploreCandidate, Segment, SegmentAverageRatings } from "@/types";
 import {
   createIntervalProfile,
@@ -191,6 +192,13 @@ function waitForTerrainToSettle(map: MapInstance, signal: AbortSignal): Promise<
   });
 }
 
+// Frame the segments unless the link or a previous visit already sets the view.
+function shouldFitOnLoad(): boolean {
+  const link = readHomeLink();
+  if (link.view) return false;
+  return link.hasFilter || !hasSavedViewport();
+}
+
 function hasSavedViewport(): boolean {
   try {
     return typeof window !== "undefined" && localStorage.getItem(MAP_VIEWPORT_STORAGE_KEY) !== null;
@@ -223,6 +231,11 @@ function getSegmentsBounds(segments: Segment[]): [[number, number], [number, num
 function getInitialViewport(): MapViewport {
   if (typeof window === "undefined") {
     return DEFAULT_VIEWPORT;
+  }
+
+  const linkView = readHomeLink().view;
+  if (linkView) {
+    return { ...DEFAULT_VIEWPORT, ...linkView };
   }
 
   try {
@@ -319,7 +332,7 @@ export default function InteractiveMap({
   const [initialViewport] = useState<MapViewport>(() => getInitialViewport());
   const mapRef = useRef<MapRef | null>(null);
   const lastFocusRequestRef = useRef<string | null>(null);
-  const shouldFitSegmentsRef = useRef<boolean>(persistViewport && !hasSavedViewport());
+  const shouldFitSegmentsRef = useRef<boolean>(persistViewport && shouldFitOnLoad());
 
   const filteredSegments = segments;
 
@@ -384,7 +397,7 @@ export default function InteractiveMap({
     };
   }, []);
 
-  // On a first visit (no saved viewport), frame all segments once they are loaded.
+  // On a first visit or from a filter link, frame the shown segments once they are loaded.
   useEffect(() => {
     if (!shouldFitSegmentsRef.current || !isMapLoaded || !mapRef.current || focusSegmentId) return;
     const bounds = getSegmentsBounds(filteredSegments);
