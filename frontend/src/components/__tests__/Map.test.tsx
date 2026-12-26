@@ -125,7 +125,12 @@ describe('InteractiveMap', () => {
         expect(getRouteArea().height).toBeGreaterThan(150);
     });
 
-    it('shows a tapped route below the filter summary', () => {
+    it.each([
+        { device: 'a computer', width: 1280, height: 800 },
+        { device: 'a small phone', width: 360, height: 640 },
+        { device: 'a phone held sideways', width: 750, height: 340 },
+    ])('shows a tapped route below the filter summary on $device', ({ width, height }) => {
+        setScreen(width, height, width, height);
         render(
             <UiFeedbackProvider>
                 <InteractiveMap segments={[segment]} isFiltered />
@@ -139,10 +144,10 @@ describe('InteractiveMap', () => {
     });
 
     it.each([
-        { device: 'a phone', upright: [390, 844], sideways: [844, 390], detailsWidth: 392, detailsHeight: 0 },
-        { device: 'a small phone', upright: [375, 667], sideways: [667, 375], detailsWidth: 0, detailsHeight: 0.62 * 375 },
-        { device: 'a tablet', upright: [820, 1180], sideways: [1180, 820], detailsWidth: 392, detailsHeight: 0 },
-    ])('frames the open route again when $device is turned', ({ upright, sideways, detailsWidth, detailsHeight }) => {
+        { device: 'a phone', upright: [390, 844], sideways: [844, 390], detailsWidth: 360 },
+        { device: 'a small phone', upright: [375, 667], sideways: [667, 375], detailsWidth: 360 },
+        { device: 'a tablet', upright: [820, 1180], sideways: [1180, 820], detailsWidth: 392 },
+    ])('frames the open route beside the details when $device is turned', ({ upright, sideways, detailsWidth }) => {
         const holdPhone = ([width, height]: number[]) => setScreen(width, height, width, height);
         holdPhone(upright);
         renderSelectedSegment(segment.elevation_profile);
@@ -153,8 +158,8 @@ describe('InteractiveMap', () => {
         expect(mockMap.fitBounds).toHaveBeenCalledTimes(1);
         expect(mockMap.resize.mock.invocationCallOrder[0]).toBeLessThan(mockMap.fitBounds.mock.invocationCallOrder[0]);
         expect(getRouteArea().left + getRouteArea().width).toBeLessThanOrEqual(sideways[0] - detailsWidth);
-        expect(getRouteArea().bottom).toBeLessThanOrEqual(sideways[1] - detailsHeight);
-        expect(getRouteArea().height).toBeGreaterThan(50);
+        expect(getRouteArea().width).toBeGreaterThan(200);
+        expect(getRouteArea().height).toBeGreaterThan(200);
     });
 });
 

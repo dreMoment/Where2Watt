@@ -6,7 +6,7 @@ import type { MapRef } from "react-map-gl/maplibre";
 import SegmentCard from "./SegmentCard";
 import CommunityRatingsPanel from "./CommunityRatingsPanel";
 import SegmentElevationProfile from "./SegmentElevationProfile";
-import { useMobileViewport } from "@/hooks/useMobileViewport";
+import { SIDEWAYS_PHONE, useMobileViewport } from "@/hooks/useMobileViewport";
 import { decodePolyline } from "@/utils/polyline";
 import { readHomeLink } from "@/utils/homeLink";
 import type { ExploreCandidate, Segment, SegmentAverageRatings } from "@/types";
@@ -255,10 +255,13 @@ export default function InteractiveMap({
 
   const isMobileViewport = useMobileViewport();
   const isUpright = useMobileViewport("(orientation: portrait)");
-  // The preview window's separate details card and chart box need a large screen. On phones the chart moves into
-  // the details, and upright phones show these in the same sheet as the home page.
+  const isSidewaysPhone = useMobileViewport(SIDEWAYS_PHONE);
+  // Small screens show the details in a sheet from below. A phone held sideways is too low for that: there the home
+  // page shows them along the right edge, and the preview window in its card.
+  const detailsFromBelow = isMobileViewport && !isSidewaysPhone;
+  const detailsAsOverlay = segmentDetailsAsTopLeftOverlay && !detailsFromBelow;
+  // The preview window's separate chart box needs a large screen. On phones the chart moves into the details.
   const isPhone = useMobileViewport("(max-width: 768px), (max-height: 600px)");
-  const detailsAsOverlay = segmentDetailsAsTopLeftOverlay && !(isMobileViewport && isUpright);
   const profileAsPopup = elevationProfileAsPopup && !isPhone;
 
   const filteredSegments = segments;
@@ -317,16 +320,18 @@ export default function InteractiveMap({
     if (detailsAsOverlay) {
       return { top: 48, bottom: profileAsPopup ? 320 : 64, left: 400, right: 96 };
     }
-    const header = segmentDetailsAsTopLeftOverlay ? 32 : isFiltered ? 128 : 96; // the preview window has none
-    if (isMobileViewport) {
-      const mapHeight = map.getContainer().clientHeight;
-      const top = Math.min(header, Math.round(mapHeight * 0.16)); // a phone held sideways has no height to spare
+    const top = segmentDetailsAsTopLeftOverlay ? 32 : isFiltered ? 128 : 96; // the preview window has no header
+    if (detailsFromBelow) {
       return detailsOpen
-        ? { top, bottom: Math.round(mapHeight * 0.62) + 24, left: 32, right: 32 }
+        ? { top, bottom: Math.round(map.getContainer().clientHeight * 0.62) + 24, left: 32, right: 32 }
         : { top, bottom: 128, left: 56, right: 56 };
     }
+    if (isSidewaysPhone) {
+      const sidebarBeside = sidebarOpen && !isMobileViewport && !detailsOpen; // the details close the sidebar
+      return { top, bottom: 64, left: sidebarBeside ? 380 + 48 : 56, right: detailsOpen ? 360 + 24 : 56 };
+    }
     return {
-      top: header,
+      top,
       bottom: detailsOpen ? 64 : 96,
       left: sidebarOpen ? 380 + 48 : 96,
       right: detailsOpen ? 420 : 96,
@@ -349,9 +354,11 @@ export default function InteractiveMap({
     if (!bounds) return;
     const panelOpen = Boolean(selectedSegment) && !detailsAsOverlay;
     const mapHeight = mapRef.current.getContainer().clientHeight;
-    const padding = isMobileViewport
-      ? { top: 128, bottom: panelOpen ? Math.round(mapHeight * 0.62) + 24 : 48, left: 56, right: 56 }
-      : { top: 128, bottom: 64, left: sidebarOpen ? 380 + 64 : 96, right: panelOpen ? 420 : 96 };
+    const padding = isSidewaysPhone
+      ? getRoutePadding(mapRef.current, panelOpen)
+      : isMobileViewport
+        ? { top: 128, bottom: panelOpen ? Math.round(mapHeight * 0.62) + 24 : 48, left: 56, right: 56 }
+        : { top: 128, bottom: 64, left: sidebarOpen ? 380 + 64 : 96, right: panelOpen ? 420 : 96 };
     mapRef.current.fitBounds(bounds, { padding, maxZoom: 13, duration: 600 });
     // Only re-run when the user applies a filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -403,7 +410,7 @@ export default function InteractiveMap({
     });
   };
 
-  // Home: segment details live in a docked panel (bottom sheet on mobile, right-hand panel on desktop).
+  // Home: segment details live in a docked panel (a sheet on phones, a floating panel on desktop).
   const showSegmentPanel = Boolean(selectedSegment) && !detailsAsOverlay;
 
   // Show the bottom fade only while there is more panel content below; content grows as data loads.
@@ -446,7 +453,12 @@ export default function InteractiveMap({
   }, [focusSegmentId, focusSegmentNonce, filteredSegments, isMapLoaded]);
 
   return (
-    <div className="h-full w-full shadow-lg overflow-hidden relative">
+    <div
+      className={`h-full w-full shadow-lg overflow-hidden relative ${
+        // Keep the map credits beside the details.
+        showSegmentPanel && isSidewaysPhone ? "[&_.maplibregl-ctrl-bottom-right]:right-[360px]!" : ""
+      }`}
+    >
       <Map
         ref={mapRef}
         initialViewState={{
@@ -533,8 +545,8 @@ export default function InteractiveMap({
           maxzoom={14}
         />
 
-        {/* Keep the controls in the corner and clear of the mobile sheet. */}
-        {!(isMobileViewport && showSegmentPanel) && (
+        {/* Keep the controls in the corner and clear of the sheet on phones. */}
+        {!((isMobileViewport || isSidewaysPhone) && showSegmentPanel) && (
           <NavigationControl
             position="bottom-right"
             visualizePitch={true}
@@ -715,9 +727,11 @@ export default function InteractiveMap({
           onScroll={(event) => updatePanelHasMoreBelow(event.currentTarget)}
           aria-label={`Segment details: ${selectedSegment.name}`}
           className={`pointer-events-auto absolute z-40 overflow-y-auto overscroll-contain bg-white ${
-            isMobileViewport
+            detailsFromBelow
               ? "inset-x-0 bottom-0 max-h-[62%] rounded-t-2xl border-t border-neutral-200 px-4 pt-4 pb-[max(2rem,calc(env(safe-area-inset-bottom)+1.25rem))] shadow-[0_-12px_32px_-12px_rgba(0,0,0,0.25)]"
-              : "right-3 top-[4.25rem] max-h-[calc(100%-13.75rem)] w-[380px] rounded-2xl border border-neutral-200 p-5 shadow-xl"
+              : isSidewaysPhone
+                ? "inset-y-0 right-0 w-[360px] rounded-l-2xl border-l border-neutral-200 px-5 pb-5 pt-3 shadow-xl"
+                : "right-3 top-[4.25rem] max-h-[calc(100%-13.75rem)] w-[380px] rounded-2xl border border-neutral-200 p-5 shadow-xl"
           }${selectedSegment.blocked ? " ring-2 ring-red-600" : ""}`}
         >
           <SegmentCard
@@ -731,10 +745,10 @@ export default function InteractiveMap({
             onSegmentBlocked={handleSelectedSegmentBlocked}
             onClose={closeSelectedSegment}
             stickyHeader
-            compact={!isMobileViewport}
+            compact={!detailsFromBelow}
           />
           {showCommunityRatings && (
-            <div className={`border-t border-neutral-100 ${isMobileViewport ? "mt-4 pt-4" : "mt-2 pt-2"}`}>
+            <div className={`border-t border-neutral-100 ${detailsFromBelow ? "mt-4 pt-4" : "mt-2 pt-2"}`}>
               <CommunityRatingsPanel
                 segment={selectedSegment}
                 embedded
@@ -744,8 +758,8 @@ export default function InteractiveMap({
           )}
           {panelHasMoreBelow && (
             <div
-              className={`pointer-events-none sticky bottom-0 h-8 bg-gradient-to-t from-white to-transparent ${
-                isMobileViewport ? "-mx-4 -mb-8" : "-mx-5 -mb-5"
+              className={`pointer-events-none sticky h-8 bg-gradient-to-t from-white to-transparent ${
+                detailsFromBelow ? "-bottom-8 -mx-4 -mb-8" : "-bottom-5 -mx-5 -mb-5"
               }`}
               aria-hidden="true"
             />

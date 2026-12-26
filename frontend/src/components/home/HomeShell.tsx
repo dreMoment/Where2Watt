@@ -5,7 +5,7 @@ import StravaCompatibleBadge from "@/components/StravaCompatibleBadge";
 
 interface HomeShellProps {
   sidebarOpen: boolean;
-  isMobileViewport: boolean;
+  logoHidden: boolean;
   onToggleSidebar: () => void;
   filterActive?: boolean;
   onOpenInfoScreen: () => void;
@@ -14,7 +14,7 @@ interface HomeShellProps {
 
 export default function HomeShell({
   sidebarOpen,
-  isMobileViewport,
+  logoHidden,
   onToggleSidebar,
   filterActive = false,
   onOpenInfoScreen,
@@ -48,9 +48,9 @@ export default function HomeShell({
         type="button"
         onClick={onOpenInfoScreen}
         className={`absolute top-3 right-3 z-50 flex h-11 w-11 items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white/95 text-sm sm:w-auto sm:pl-1.5 sm:pr-3 font-bold tracking-tight text-neutral-900 shadow-sm backdrop-blur-sm transition-opacity hover:bg-white ${
-          isMobileViewport && sidebarOpen ? "pointer-events-none opacity-0" : "opacity-100"
+          logoHidden ? "pointer-events-none opacity-0" : "opacity-100"
         }`}
-        inert={isMobileViewport && sidebarOpen}
+        inert={logoHidden}
         title="About Where2Watt"
         aria-label="About Where2Watt"
       >

@@ -11,13 +11,14 @@ import FilterStatusChip from "@/components/home/FilterStatusChip";
 import { useDismissibleMenu } from "@/hooks/useDismissibleMenu";
 import { useHomePreferences } from "@/hooks/useHomePreferences";
 import { useHomeSegments } from "@/hooks/useHomeSegments";
-import { useMobileViewport } from "@/hooks/useMobileViewport";
+import { SIDEWAYS_PHONE, useMobileViewport } from "@/hooks/useMobileViewport";
 import { filterSegmentsByInterval } from "@/utils/intervals";
 
 export default function Home() {
   const { user, token, isLoggedIn, login, logout, disconnect, isLoading: authLoading } = useAuth();
   const { confirm, showToast } = useUiFeedback();
   const isMobileViewport = useMobileViewport();
+  const isSidewaysPhone = useMobileViewport(SIDEWAYS_PHONE);
 
   const {
     bikeWeightStr,
@@ -118,10 +119,20 @@ export default function Home() {
     [reloadSegments]
   );
 
+  const handleSegmentPanelChange = useCallback(
+    (open: boolean) => {
+      setSegmentPanelOpen(open);
+      // Held sideways, a phone has no room for the sidebar next to the details. Read the screen size here, so that
+      // turning the phone later does not close a sidebar the user has opened since.
+      if (open && window.matchMedia(SIDEWAYS_PHONE).matches) setSidebarOpen(false);
+    },
+    [setSidebarOpen]
+  );
+
   return (
     <HomeShell
       sidebarOpen={sidebarOpen}
-      isMobileViewport={isMobileViewport}
+      logoHidden={(isMobileViewport && sidebarOpen) || (isSidewaysPhone && segmentPanelOpen)}
       onToggleSidebar={() => setSidebarOpen((previous) => !previous)}
       filterActive={isFiltered}
       onOpenInfoScreen={openInfoScreen}
@@ -200,9 +211,9 @@ export default function Home() {
           <div
             className={`pointer-events-none absolute inset-x-0 top-[4.25rem] z-30 flex justify-center px-3 ${
               sidebarOpen ? "md:left-[380px]" : ""
-            } ${segmentPanelOpen ? "md:right-[400px]" : ""}`}
+            } ${segmentPanelOpen ? (isSidewaysPhone ? "right-[360px]" : "md:right-[400px]") : ""}`}
           >
-            <div className="pointer-events-auto">
+            <div className="pointer-events-auto min-w-0">
               <FilterStatusChip
                 matchingCount={filteredSegments.length}
                 totalCount={segments.length}
@@ -234,7 +245,7 @@ export default function Home() {
           focusSegmentNonce={focusSegmentNonce}
           sidebarOpen={sidebarOpen}
           fitMatchesNonce={fitMatchesNonce}
-          onSegmentPanelChange={setSegmentPanelOpen}
+          onSegmentPanelChange={handleSegmentPanelChange}
         />
 
         <HomeOverlays
