@@ -48,7 +48,7 @@ export type Segment = {
   strava_id?: string;
   approved: boolean;
   polyline?: string;
-  /** [distance_m, altitude_m] points about every 100 m, from Strava's segment streams. */
+  /** [distance_m, altitude_m] points about every 100 m, from swisstopo or, where that has no heights, from Strava. */
   elevation_profile?: Array<[number, number]> | null;
   created_at?: string;
   blocked?: boolean;

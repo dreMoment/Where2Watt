@@ -27,6 +27,7 @@ interface StravaSegmentPreviewResponse {
   polyline: string;
   distance_km: number;
   gradient_pct: number;
+  elevation_profile: Segment["elevation_profile"];
 }
 
 export interface ReportBlockedResponse {
