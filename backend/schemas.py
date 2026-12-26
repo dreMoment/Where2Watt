@@ -86,6 +86,7 @@ class StravaSegmentPreviewResponseSchema(BaseModel):
     polyline: str
     distance_km: float
     gradient_pct: float
+    elevation_profile: list[list[float]] | None = None
 
 
 class SegmentReportSchema(BaseModel):
