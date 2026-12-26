@@ -4,6 +4,7 @@ import { ChevronDown, Trash2, User, Plus } from "lucide-react";
 import InputField from "@/components/InputField";
 import SectionCard from "@/components/SectionCard";
 import StravaConnectButton from "@/components/StravaConnectButton";
+import { GEAR_WEIGHT_KG } from "@/utils/intervals";
 
 interface HomeSidebarProps {
   auth: {
@@ -125,6 +126,10 @@ export default function HomeSidebar({
             placeholder={filter.preferencesReady ? "e.g. 9" : ""}
           />
           </div>
+          <p className="mt-3 text-xs leading-relaxed text-neutral-600">
+            Enter the bike with pedals and bottle cages. Estimated times add {GEAR_WEIGHT_KG} kg for full bottles,
+            clothes, shoes and helmet.
+          </p>
         </SectionCard>
 
         <SectionCard title="Interval Filter">
