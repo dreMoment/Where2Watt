@@ -10,7 +10,7 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { useUiFeedback } from "@/components/ui/UiFeedbackProvider";
 import { createIntervalProfile, estimateSegmentDurationSeconds, formatDuration } from "@/utils/intervals";
-import SegmentElevationProfile, { type ElevationProfilePoint } from "./SegmentElevationProfile";
+import SegmentElevationProfile from "./SegmentElevationProfile";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 
 interface Props {
@@ -20,8 +20,6 @@ interface Props {
     bikeWeight?: string;
     clickedCoordinate?: [number, number] | null;
     onSegmentBlocked?: (segmentId: string, report: { blocked: boolean }) => void;
-    elevationProfile?: ElevationProfilePoint[] | null;
-    isElevationProfileLoading?: boolean;
     showElevationProfile?: boolean;
     showReportAction?: boolean;
     onClose?: () => void;
@@ -82,8 +80,6 @@ export default function SegmentCard({
     bikeWeight = "9",
     clickedCoordinate = null,
     onSegmentBlocked,
-    elevationProfile = null,
-    isElevationProfileLoading = false,
     showElevationProfile = true,
     showReportAction = true,
     onClose,
@@ -320,12 +316,7 @@ export default function SegmentCard({
             ) : null}
 
             {showElevationProfile ? (
-                <SegmentElevationProfile
-                    points={elevationProfile}
-                    isLoading={isElevationProfileLoading}
-                    elevationGainM={Math.max(0, (segment.distance_km ?? 0) * (segment.gradient_pct ?? 0) * 10)}
-                    title={segment.name}
-                />
+                <SegmentElevationProfile profile={segment.elevation_profile} title={segment.name} />
             ) : null}
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-3">

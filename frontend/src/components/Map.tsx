@@ -5,7 +5,7 @@ import Map, { Popup, Source, Layer, NavigationControl } from "react-map-gl/mapli
 import type { MapRef } from "react-map-gl/maplibre";
 import SegmentCard from "./SegmentCard";
 import CommunityRatingsPanel from "./CommunityRatingsPanel";
-import SegmentElevationProfile, { type ElevationProfilePoint } from "./SegmentElevationProfile";
+import SegmentElevationProfile from "./SegmentElevationProfile";
 import { decodePolyline } from "@/utils/polyline";
 import { readHomeLink } from "@/utils/homeLink";
 import type { ExploreCandidate, Segment, SegmentAverageRatings } from "@/types";
@@ -49,7 +49,7 @@ const MAP_VIEWPORT_STORAGE_KEY = "where2watt:lastMapViewport";
 const TERRAIN_SOURCE_ID = "terrain-source";
 const TERRAIN_EXAGGERATION = 2;
 // Custom options replace MapLibre's defaults, so its own link and the collapsible layout are repeated here.
-// swisstopo provides the heights behind the estimated times and requires a credit.
+// swisstopo provides the heights behind the elevation profiles and estimated times and requires a credit.
 const ATTRIBUTION_OPTIONS = {
   compact: true,
   customAttribution: [
@@ -57,8 +57,6 @@ const ATTRIBUTION_OPTIONS = {
     'Elevation © <a href="https://www.swisstopo.admin.ch/" target="_blank">swisstopo</a>',
   ],
 };
-
-type MapInstance = ReturnType<MapRef["getMap"]>;
 
 type MapViewport = {
   longitude: number;
@@ -68,19 +66,11 @@ type MapViewport = {
   pitch: number;
 };
 
-function ElevationProfilePopup({
-  segment,
-  points,
-  isLoading,
-}: {
-  segment: Segment;
-  points: ElevationProfilePoint[] | null;
-  isLoading: boolean;
-}) {
+function ElevationProfilePopup({ segment }: { segment: Segment }) {
   const [isFolded, setIsFolded] = useState(false);
 
   return (
-    <div className="w-[min(92vw,380px)] rounded-xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-sm">
+    <div className="rounded-xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-sm">
       <div className={`${isFolded ? "" : "mb-2"} flex items-start justify-between gap-2`}>
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs font-bold uppercase tracking-widest text-neutral-600">Elevation profile</span>
@@ -96,14 +86,7 @@ function ElevationProfilePopup({
           {isFolded ? "Show" : "Hide"}
         </button>
       </div>
-      {!isFolded ? (
-        <SegmentElevationProfile
-          points={points}
-          isLoading={isLoading}
-          showHeader={false}
-          elevationGainM={Math.max(0, (segment.distance_km ?? 0) * (segment.gradient_pct ?? 0) * 10)}
-        />
-      ) : null}
+      {!isFolded ? <SegmentElevationProfile profile={segment.elevation_profile} showHeader={false} /> : null}
     </div>
   );
 }
@@ -115,82 +98,6 @@ const DEFAULT_VIEWPORT: MapViewport = {
   bearing: 0,
   pitch: 0,
 };
-
-function distanceKmBetween(a: [number, number], b: [number, number]): number {
-  const toRad = (degrees: number) => (degrees * Math.PI) / 180;
-  const earthRadiusKm = 6371;
-  const dLat = toRad(b[1] - a[1]);
-  const dLng = toRad(b[0] - a[0]);
-  const lat1 = toRad(a[1]);
-  const lat2 = toRad(b[1]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-}
-
-function downsampleCoordinates(coordinates: [number, number][], maxPoints = 50): [number, number][] {
-  if (coordinates.length <= maxPoints) return coordinates;
-  return Array.from({ length: maxPoints }, (_, index) => {
-    const sourceIndex = Math.round((index / (maxPoints - 1)) * (coordinates.length - 1));
-    return coordinates[sourceIndex];
-  });
-}
-
-function waitForTerrainToSettle(map: MapInstance, signal: AbortSignal): Promise<boolean> {
-  return new Promise((resolve) => {
-    let frameId: number | null = null;
-    let finished = false;
-
-    const terrainIsReady = () => {
-      if (!map.getSource(TERRAIN_SOURCE_ID) || map.isMoving()) return false;
-
-      try {
-        return map.isSourceLoaded(TERRAIN_SOURCE_ID) === true;
-      } catch {
-        return false;
-      }
-    };
-
-    const cleanup = () => {
-      map.off("idle", checkReadiness);
-      map.off("sourcedata", checkReadiness);
-      signal.removeEventListener("abort", handleAbort);
-      if (frameId !== null) {
-        window.cancelAnimationFrame(frameId);
-      }
-    };
-
-    const finish = (ready: boolean) => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      resolve(ready);
-    };
-
-    const checkReadiness = () => {
-      if (signal.aborted) {
-        finish(false);
-        return;
-      }
-      if (!terrainIsReady() || frameId !== null) return;
-
-      // Check again on the next frame. A focus request may start a camera
-      // transition later in the same React effect cycle.
-      frameId = window.requestAnimationFrame(() => {
-        frameId = null;
-        if (terrainIsReady()) {
-          finish(true);
-        }
-      });
-    };
-
-    const handleAbort = () => finish(false);
-
-    map.on("idle", checkReadiness);
-    map.on("sourcedata", checkReadiness);
-    signal.addEventListener("abort", handleAbort, { once: true });
-    checkReadiness();
-  });
-}
 
 // Frame the segments unless the link or a previous visit already sets the view.
 function shouldFitOnLoad(): boolean {
@@ -327,8 +234,6 @@ export default function InteractiveMap({
   const [cursor, setCursor] = useState("grab");
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
-  const [elevationProfile, setElevationProfile] = useState<ElevationProfilePoint[] | null>(null);
-  const [isElevationProfileLoading, setIsElevationProfileLoading] = useState(false);
   const [initialViewport] = useState<MapViewport>(() => getInitialViewport());
   const mapRef = useRef<MapRef | null>(null);
   const lastFocusRequestRef = useRef<string | null>(null);
@@ -498,79 +403,6 @@ export default function InteractiveMap({
     if (filteredSegments.some((segment) => segment.id === selectedSegment.id)) return;
     closeSelectedSegment();
   }, [filteredSegments, selectedSegment]);
-
-  useEffect(() => {
-    const abortController = new AbortController();
-
-    async function loadElevationProfile() {
-      if (!selectedSegment?.polyline || !isMapLoaded || !mapRef.current) {
-        setElevationProfile(null);
-        setIsElevationProfileLoading(false);
-        return;
-      }
-
-      const map = mapRef.current.getMap();
-      if (typeof map.queryTerrainElevation !== "function") {
-        setElevationProfile(null);
-        setIsElevationProfileLoading(false);
-        return;
-      }
-
-      const coordinates = downsampleCoordinates(decodePolyline(selectedSegment.polyline));
-      if (coordinates.length < 2) {
-        setElevationProfile(null);
-        setIsElevationProfileLoading(false);
-        return;
-      }
-
-      setIsElevationProfileLoading(true);
-
-      const sampleProfile = (): ElevationProfilePoint[] | null => {
-        let cumulativeDistanceKm = 0;
-        const points: ElevationProfilePoint[] = [];
-        for (let index = 0; index < coordinates.length; index += 1) {
-          const coordinate = coordinates[index];
-          if (index > 0) {
-            cumulativeDistanceKm += distanceKmBetween(coordinates[index - 1], coordinate);
-          }
-          const exaggeratedElevation = map.queryTerrainElevation(coordinate);
-          if (typeof exaggeratedElevation !== "number" || !Number.isFinite(exaggeratedElevation)) return null;
-          points.push({ distanceKm: cumulativeDistanceKm, elevationM: exaggeratedElevation / TERRAIN_EXAGGERATION });
-        }
-        return points;
-      };
-
-      if (!(await waitForTerrainToSettle(map, abortController.signal))) return;
-      let profile = sampleProfile();
-      if (!profile) {
-        // Terrain tiles under part of the route may still be arriving: try once more when the map settles.
-        await new Promise<void>((resolve) => {
-          const onIdle = () => {
-            window.clearTimeout(timeoutId);
-            resolve();
-          };
-          const timeoutId = window.setTimeout(() => {
-            map.off("idle", onIdle);
-            resolve();
-          }, 3000);
-          map.once("idle", onIdle);
-        });
-        if (abortController.signal.aborted) return;
-        profile = sampleProfile();
-      }
-
-      if (!abortController.signal.aborted) {
-        setElevationProfile(profile && profile.length >= 2 ? profile : null);
-        setIsElevationProfileLoading(false);
-      }
-    }
-
-    loadElevationProfile();
-
-    return () => {
-      abortController.abort();
-    };
-  }, [selectedSegment?.id, selectedSegment?.polyline, isMapLoaded]);
 
   useEffect(() => {
     if (!isMapLoaded || !mapRef.current) return;
@@ -870,8 +702,6 @@ export default function InteractiveMap({
             riderWeight={riderWeight}
             bikeWeight={bikeWeight}
             clickedCoordinate={clickedCoordinate}
-            elevationProfile={elevationProfile}
-            isElevationProfileLoading={isElevationProfileLoading}
             showElevationProfile={!elevationProfileAsPopup}
             showReportAction={showSegmentReportAction}
             onSegmentBlocked={handleSelectedSegmentBlocked}
@@ -896,8 +726,6 @@ export default function InteractiveMap({
             riderWeight={riderWeight}
             bikeWeight={bikeWeight}
             clickedCoordinate={clickedCoordinate}
-            elevationProfile={elevationProfile}
-            isElevationProfileLoading={isElevationProfileLoading}
             showElevationProfile={!elevationProfileAsPopup}
             showReportAction={showSegmentReportAction}
             onSegmentBlocked={handleSelectedSegmentBlocked}
@@ -925,12 +753,10 @@ export default function InteractiveMap({
         </section>
       )}
       {selectedSegment && elevationProfileAsPopup && (
-        <div className="pointer-events-auto absolute bottom-4 right-4 z-20 sm:right-20">
+        <div className="pointer-events-auto absolute inset-x-4 bottom-4 z-20 sm:bottom-12 sm:left-auto sm:right-20 sm:w-[380px]">
           <ElevationProfilePopup
             key={selectedSegment.id || selectedSegment.strava_id || selectedSegment.name}
             segment={selectedSegment}
-            points={elevationProfile}
-            isLoading={isElevationProfileLoading}
           />
         </div>
       )}

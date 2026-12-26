@@ -2,18 +2,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Maximize2 } from "lucide-react";
 import Dialog from "@/components/ui/Dialog";
 import DialogCloseButton, { DIALOG_PANEL_CLASS } from "@/components/ui/DialogCloseButton";
+import type { Segment } from "@/types";
 
-export type ElevationProfilePoint = {
+type ElevationProfilePoint = {
   distanceKm: number;
   elevationM: number;
 };
 
 interface Props {
-  points: ElevationProfilePoint[] | null;
-  isLoading?: boolean;
+  /** The segment's stored heights, the same ones its estimated time is based on. */
+  profile: Segment["elevation_profile"];
   showHeader?: boolean;
-  /** Prefer authoritative segment metadata for displayed gain; DEM samples are only used for chart shape. */
-  elevationGainM?: number | null;
   /** Segment name shown in the expanded dialog title. */
   title?: string;
 }
@@ -48,58 +47,10 @@ function getGradientFillColor(gradientPct: number): string {
   return "rgba(21, 128, 61, 0.13)";
 }
 
-// Smooth the chart over a 600 m rolling window. This only affects the visual
-// profile and gradient colors; displayed gain still uses the original data.
-const ELEVATION_SMOOTHING_WINDOW_KM = 0.6;
-const SMALL_DOWNHILL_THRESHOLD_M = 10;
-
-function smoothElevationPoints(points: ElevationProfilePoint[], windowKm = ELEVATION_SMOOTHING_WINDOW_KM): ElevationProfilePoint[] {
-  const halfWindowKm = windowKm / 2;
-
-  return points.map((point) => {
-    let weightedElevationSum = 0;
-    let weightSum = 0;
-
-    for (const candidate of points) {
-      const distanceKm = Math.abs(candidate.distanceKm - point.distanceKm);
-      if (distanceKm > halfWindowKm) continue;
-
-      const weight = 1 - distanceKm / halfWindowKm;
-      weightedElevationSum += candidate.elevationM * weight;
-      weightSum += weight;
-    }
-
-    return {
-      ...point,
-      elevationM: weightSum > 0 ? weightedElevationSum / weightSum : point.elevationM,
-    };
-  });
-}
-
-function removeSmallDownhills(points: ElevationProfilePoint[], thresholdM = SMALL_DOWNHILL_THRESHOLD_M): ElevationProfilePoint[] {
-  if (points.length < 2) return points;
-
-  const cleanedPoints = [points[0]];
-
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = cleanedPoints[index - 1];
-    const current = points[index];
-    const dropM = previous.elevationM - current.elevationM;
-
-    cleanedPoints.push({
-      ...current,
-      elevationM: dropM > 0 && dropM <= thresholdM ? previous.elevationM : current.elevationM,
-    });
-  }
-
-  return cleanedPoints;
-}
-
 function buildChart(points: ElevationProfilePoint[], width: number, height: number) {
-  const chartPoints = removeSmallDownhills(smoothElevationPoints(points));
-  const minElevation = Math.min(...chartPoints.map((point) => point.elevationM));
-  const maxElevation = Math.max(...chartPoints.map((point) => point.elevationM));
-  const totalDistance = chartPoints[chartPoints.length - 1].distanceKm;
+  const minElevation = Math.min(...points.map((point) => point.elevationM));
+  const maxElevation = Math.max(...points.map((point) => point.elevationM));
+  const totalDistance = points[points.length - 1].distanceKm;
 
   const paddingX = width > 500 ? 64 : 48;
   const paddingRight = width > 500 ? 24 : 16;
@@ -111,7 +62,7 @@ function buildChart(points: ElevationProfilePoint[], width: number, height: numb
   const elevationRange = Math.max(1, maxElevation - minElevation);
   const distanceRange = Math.max(0.001, totalDistance);
 
-  const xyPoints = chartPoints.map((point) => ({
+  const xyPoints = points.map((point) => ({
     ...point,
     x: paddingX + (point.distanceKm / distanceRange) * chartWidth,
     y: paddingTop + (1 - (point.elevationM - minElevation) / elevationRange) * chartHeight,
@@ -228,23 +179,14 @@ function ElevationSvg({ points, large = false }: { points: ElevationProfilePoint
   );
 }
 
-export default function SegmentElevationProfile({ points, isLoading = false, showHeader = true, elevationGainM = null, title }: Props) {
+export default function SegmentElevationProfile({ profile, showHeader = true, title }: Props) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const validPoints = points?.filter((point) => Number.isFinite(point.distanceKm) && Number.isFinite(point.elevationM)) ?? [];
+  const points = useMemo(
+    () => (profile ?? []).map(([distanceM, elevationM]) => ({ distanceKm: distanceM / 1000, elevationM })),
+    [profile]
+  );
 
-  if (isLoading) {
-    return (
-      <div className="rounded-xl border border-neutral-200 bg-neutral-50/80 p-3">
-        <div className={`flex items-center justify-between ${showHeader ? "mb-2" : "mb-1"}`}>
-          {showHeader ? <span className="text-xs font-bold uppercase tracking-widest text-neutral-600">Elevation profile</span> : null}
-          <span className="text-xs text-neutral-600">Loading…</span>
-        </div>
-        <div className="h-28 animate-pulse rounded-lg bg-neutral-200/70" />
-      </div>
-    );
-  }
-
-  if (validPoints.length < 2) {
+  if (points.length < 2) {
     return (
       <div className="rounded-xl border border-neutral-200 bg-neutral-50/80 px-3 py-2.5 text-xs text-neutral-600">
         {showHeader ? (
@@ -253,15 +195,12 @@ export default function SegmentElevationProfile({ points, isLoading = false, sho
             <span aria-hidden="true"> · </span>
           </>
         ) : null}
-        Not available for this segment right now.
+        Not available for this segment.
       </div>
     );
   }
 
-  const sampledGain = Math.max(0, validPoints[validPoints.length - 1].elevationM - validPoints[0].elevationM);
-  const elevationGain = typeof elevationGainM === "number" && Number.isFinite(elevationGainM) && elevationGainM > 0
-    ? elevationGainM
-    : sampledGain;
+  const elevationGain = Math.max(0, points[points.length - 1].elevationM - points[0].elevationM);
 
   const expandedModal = isExpanded ? (
     <Dialog
@@ -275,7 +214,7 @@ export default function SegmentElevationProfile({ points, isLoading = false, sho
           Elevation profile{title ? <span className="font-semibold text-neutral-600"> · {title}</span> : null}
         </h2>
         <div className="rounded-2xl border border-neutral-100 bg-white px-2 py-3 sm:px-4">
-          <ElevationSvg points={validPoints} large />
+          <ElevationSvg points={points} large />
         </div>
         <div className="mt-4 flex flex-col gap-2 text-xs font-semibold text-neutral-600 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -307,7 +246,7 @@ export default function SegmentElevationProfile({ points, isLoading = false, sho
             <Maximize2 className="h-3 w-3" aria-hidden="true" /> Expand
           </span>
         </div>
-        <ElevationSvg points={validPoints} />
+        <ElevationSvg points={points} />
       </button>
       {expandedModal}
     </>
