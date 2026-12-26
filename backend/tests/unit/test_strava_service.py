@@ -75,26 +75,46 @@ def test_fetch_segment_details_keeps_segment_when_streams_fail(monkeypatch):
 
 
 @pytest.mark.unit
-def test_build_elevation_profile_resamples_to_about_100m():
-    distances = [1000 + i * 7 for i in range(144)]  # 1001 m of stream, irregular 7 m spacing
-    altitudes = [500 + i * 0.35 for i in range(144)]  # steady 5 %
+def test_fetch_segment_details_prefers_swisstopo_elevation(monkeypatch):
+    monkeypatch.setattr(strava_service, "get_strava_access_token", AsyncMock(return_value="token-1"))
+    swisstopo_profile = [[0.0, 401.0], [100.0, 405.0], [200.0, 409.0]]
+    fetch_swisstopo = AsyncMock(return_value=swisstopo_profile)
+    monkeypatch.setattr(strava_service, "fetch_swisstopo_profile", fetch_swisstopo)
+    segment_response = SimpleNamespace(
+        status_code=200,
+        json=lambda: {"map": {"polyline": "xyz"}, "name": "Segment A", "distance": 200, "average_grade": 4},
+    )
+    streams_response = SimpleNamespace(
+        status_code=200,
+        json=lambda: {"distance": {"data": [0, 200]}, "altitude": {"data": [390, 398]}},
+    )
+    mock_client = SimpleNamespace(get=AsyncMock(side_effect=[segment_response, streams_response]))
+    monkeypatch.setattr(strava_service.httpx, "AsyncClient", lambda: MockAsyncClientContext(mock_client))
 
-    profile = strava_service.build_elevation_profile(distances, altitudes)
+    details = asyncio.run(strava_service.fetch_segment_details("42"))
 
-    assert profile[0] == [0.0, 500.0]
-    assert len(profile) == 11
-    assert profile[-1][0] == pytest.approx(1001.0)
-    assert profile[-1][1] == pytest.approx(500 + 143 * 0.35, abs=0.1)
-    grades = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(profile, profile[1:])]
-    assert all(g == pytest.approx(0.05, abs=0.002) for g in grades)
+    fetch_swisstopo.assert_awaited_once_with(mock_client, "xyz", 200)
+    assert details["elevation_profile"] == swisstopo_profile
 
 
 @pytest.mark.unit
-def test_build_elevation_profile_rejects_unusable_streams():
-    assert strava_service.build_elevation_profile(None, [1, 2]) is None
-    assert strava_service.build_elevation_profile([0, 10], [1]) is None
-    assert strava_service.build_elevation_profile([0], [1]) is None
-    assert strava_service.build_elevation_profile([5, 5], [1, 2]) is None
+def test_fetch_segment_details_can_skip_elevation(monkeypatch):
+    monkeypatch.setattr(strava_service, "get_strava_access_token", AsyncMock(return_value="token-1"))
+    fetch_swisstopo = AsyncMock()
+    monkeypatch.setattr(strava_service, "fetch_swisstopo_profile", fetch_swisstopo)
+    segment_response = SimpleNamespace(
+        status_code=200,
+        json=lambda: {"map": {"polyline": "xyz"}, "name": "Segment A", "distance": 1234, "average_grade": 3.26},
+    )
+    mock_client = SimpleNamespace(get=AsyncMock(return_value=segment_response))
+    monkeypatch.setattr(strava_service.httpx, "AsyncClient", lambda: MockAsyncClientContext(mock_client))
+
+    details = asyncio.run(strava_service.fetch_segment_details("42", with_elevation=False))
+
+    assert details["polyline"] == "xyz"
+    assert details["elevation_profile"] is None
+    mock_client.get.assert_awaited_once()
+    fetch_swisstopo.assert_not_awaited()
 
 
 @pytest.mark.unit

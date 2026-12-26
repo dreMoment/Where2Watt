@@ -5,44 +5,14 @@ import httpx
 from pymongo import UpdateOne
 
 from config import STRAVA_API_BASE_URL, STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, STRAVA_REFRESH_TOKEN
+from services.elevation import build_elevation_profile, choose_elevation_profile, fetch_swisstopo_profile
 from services.segments import extract_segment_effort_id, extract_strava_id
 
 logger = logging.getLogger(__name__)
 
-ELEVATION_PROFILE_STEP_M = 100.0
-
 
 def _response_body(response) -> str:
     return str(getattr(response, "text", ""))[:500]
-
-
-def build_elevation_profile(distances: object, altitudes: object) -> list[list[float]] | None:
-    """Resamples a Strava distance/altitude stream to [distance_m, altitude_m] points about every 100 m."""
-    if not isinstance(distances, list) or not isinstance(altitudes, list) or len(distances) != len(altitudes):
-        return None
-    points = [
-        (float(d), float(a))
-        for d, a in zip(distances, altitudes)
-        if isinstance(d, (int, float)) and isinstance(a, (int, float))
-    ]
-    if len(points) < 2:
-        return None
-    start, end = points[0][0], points[-1][0]
-    span = end - start
-    if span <= 0:
-        return None
-
-    steps = max(1, round(span / ELEVATION_PROFILE_STEP_M))
-    profile: list[list[float]] = []
-    j = 0
-    for k in range(steps + 1):
-        x = start + span * k / steps
-        while j < len(points) - 2 and points[j + 1][0] < x:
-            j += 1
-        (d0, a0), (d1, a1) = points[j], points[j + 1]
-        weight = 0.0 if d1 == d0 else min(1.0, max(0.0, (x - d0) / (d1 - d0)))
-        profile.append([round(x - start, 1), round(a0 + weight * (a1 - a0), 1)])
-    return profile
 
 
 async def _fetch_segment_elevation_profile(client, segment_id: str, access_token: str) -> list[list[float]] | None:
@@ -145,7 +115,9 @@ async def get_strava_access_token(db=None, actor_id: str | None = None):
     return None
 
 
-async def fetch_segment_details(segment_id: str, db=None, actor_id: str | None = None):
+async def fetch_segment_details(
+    segment_id: str, db=None, actor_id: str | None = None, with_elevation: bool = True
+):
     if not segment_id:
         return None
 
@@ -164,12 +136,19 @@ async def fetch_segment_details(segment_id: str, db=None, actor_id: str | None =
             return None
         if response.status_code == 200:
             data = response.json()
+            polyline = data.get("map", {}).get("polyline")
+            elevation_profile = None
+            if with_elevation:
+                elevation_profile = choose_elevation_profile(
+                    swisstopo=await fetch_swisstopo_profile(client, polyline, data.get("distance") or 0),
+                    strava=await _fetch_segment_elevation_profile(client, segment_id, access_token),
+                )
             return {
-                "polyline": data.get("map", {}).get("polyline"),
+                "polyline": polyline,
                 "name": data.get("name"),
                 "distance_km": round(data.get("distance", 0) / 1000 if data.get("distance") else 0, 2),
                 "gradient_pct": round(data.get("average_grade", data.get("avg_grade", 0)), 1),
-                "elevation_profile": await _fetch_segment_elevation_profile(client, segment_id, access_token),
+                "elevation_profile": elevation_profile,
             }
         logger.warning("Failed to fetch segment from Strava: status=%s body=%s", response.status_code, _response_body(response))
     return None

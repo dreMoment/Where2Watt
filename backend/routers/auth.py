@@ -178,7 +178,9 @@ async def preview_strava_segment(
     if not segment_id.isdigit():
         raise HTTPException(status_code=400, detail="Invalid Strava segment ID.")
 
-    details = await fetch_segment_details(segment_id, db=get_db(), actor_id=identity.actor_id)
+    details = await fetch_segment_details(
+        segment_id, db=get_db(), actor_id=identity.actor_id, with_elevation=False
+    )
     if not details or not details.get("polyline"):
         raise HTTPException(status_code=502, detail="Could not load segment details from Strava. Please try again.")
 
